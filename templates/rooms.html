@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}Rooms · SecChat{% endblock %}
+
+{% block body %}
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+<div class="app-shell">
+  <aside class="sidebar" id="app-sidebar" aria-label="Navigation">
+    <div class="sidebar-top">
+      <a class="brand-link" href="/rooms">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </span>
+        <span>SecChat</span>
+      </a>
+      <span class="pill pill-pq">PQ-L5</span>
+    </div>
+
+    <div class="sidebar-scroll">
+      <div class="sidebar-heading">
+        <span>Rooms</span>
+        <span>{{ rooms|length }}</span>
+      </div>
+      <nav class="room-nav-list" aria-label="Chat rooms">
+        {% for r in rooms %}
+        <a class="room-nav-item" href="/chat/{{ r.room_id }}">
+          <span><span class="room-nav-hash">#</span>{{ r.room_id }}</span>
+          <span class="room-nav-count">{{ r.msg_count }}</span>
+        </a>
+        {% endfor %}
+      </nav>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <div class="avatar av-{{ (auth.avatar_hue // 30) % 12 }}">{{ auth.nickname[0]|upper }}</div>
+        <div class="user-card-meta">
+          <div class="user-card-nick">{{ auth.nickname }}</div>
+          <div class="user-card-handle">@{{ auth.handle }}</div>
+        </div>
+      </div>
+      <div class="sidebar-footer-links">
+        <a class="btn btn-sm" href="/account">⚙️ Account</a>
+        <a class="btn btn-sm" href="/crypto-info">🛡️ Crypto</a>
+        <button type="button" class="btn btn-sm" data-theme-toggle>☀️ Light</button>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+          <button type="submit" class="btn btn-sm btn-full">Sign Out</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-stage">
+    <header class="chat-header">
+      <div class="chat-header-left">
+        <button type="button" class="btn btn-ghost btn-icon mobile-menu-btn" id="mobile-menu-btn" aria-label="Open menu">☰</button>
+        <div class="chat-title-wrap">
+          <div class="chat-title">Rooms Directory</div>
+          <div class="chat-sub">Pick a room or start a new ML-KEM-1024 encrypted channel</div>
+        </div>
+      </div>
+      <div class="chat-header-right">
+        <span class="pill pill-success">🛡️ PQ Self-Test Passed ({{ pq_report.elapsed_ms }} ms)</span>
+      </div>
+    </header>
+
+    <div class="stage-scroll">
+      <div class="content-narrow">
+        {% if error %}
+        <div class="alert alert-danger" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <section class="card" aria-labelledby="create-room-heading">
+          <h2 id="create-room-heading" class="card-title">Create a New Room</h2>
+          <p class="card-subtitle">Each room gets its own ML-KEM-1024 + X25519 key pair, ML-DSA-87 + Ed25519 epoch signer, and automatic forward-secrecy rotation.</p>
+          <form method="post" action="/rooms/create">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+            <div class="field">
+              <label for="room-name">Room Name</label>
+              <input id="room-name" type="text" name="room_name" placeholder="e.g. team-lounge"
+                     pattern="[a-zA-Z0-9\- ]{2,32}" required maxlength="32"/>
+            </div>
+            <div class="field">
+              <label for="room-desc">Topic / Description (optional)</label>
+              <input id="room-desc" type="text" name="description" placeholder="What is this room about?" maxlength="120"/>
+            </div>
+            <button type="submit" class="btn btn-primary">+ Create &amp; Enter Room</button>
+          </form>
+        </section>
+
+        <div class="page-head">
+          <div>
+            <h1>Active Rooms</h1>
+            <p>Messages, emojis, and GIFs are encrypted with XChaCha20-Poly1305 and signed with ML-DSA-87 + Ed25519.</p>
+          </div>
+          <span class="pill">{{ rooms|length }} rooms</span>
+        </div>
+
+        <div class="rooms-grid">
+          {% for r in rooms %}
+          <a class="room-tile" href="/chat/{{ r.room_id }}">
+            <div>
+              <div class="room-tile-name"># {{ r.room_id }}</div>
+              <div class="room-tile-desc">{{ r.description or 'Post-quantum encrypted channel' }}</div>
+            </div>
+            <div class="room-tile-meta">
+              <span>Epoch #{{ r.current_epoch }} · {{ r.msg_count }} msgs</span>
+              <span>{{ r.online_count }} online →</span>
+            </div>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+{% endblock %}

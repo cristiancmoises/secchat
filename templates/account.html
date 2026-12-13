@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}Account &amp; Privacy · SecChat{% endblock %}
+
+{% block body %}
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+<div class="app-shell">
+  <aside class="sidebar" id="app-sidebar" aria-label="Navigation">
+    <div class="sidebar-top">
+      <a class="brand-link" href="/rooms">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </span>
+        <span>SecChat</span>
+      </a>
+      <span class="pill pill-pq">PQ-L5</span>
+    </div>
+
+    <div class="sidebar-scroll">
+      <div class="sidebar-heading">
+        <span>Rooms</span>
+        <a href="/rooms">All</a>
+      </div>
+      <nav class="room-nav-list">
+        {% for r in rooms %}
+        <a class="room-nav-item" href="/chat/{{ r.room_id }}">
+          <span><span class="room-nav-hash">#</span>{{ r.room_id }}</span>
+          <span class="room-nav-count">{{ r.msg_count }}</span>
+        </a>
+        {% endfor %}
+      </nav>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <div class="avatar av-{{ (auth.avatar_hue // 30) % 12 }}">{{ auth.nickname[0]|upper }}</div>
+        <div class="user-card-meta">
+          <div class="user-card-nick">{{ auth.nickname }}</div>
+          <div class="user-card-handle">@{{ auth.handle }}</div>
+        </div>
+      </div>
+      <div class="sidebar-footer-links">
+        <a class="btn btn-sm btn-primary" href="/account">⚙️ Account</a>
+        <a class="btn btn-sm" href="/crypto-info">🛡️ Crypto</a>
+        <button type="button" class="btn btn-sm" data-theme-toggle>☀️ Light</button>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+          <button type="submit" class="btn btn-sm btn-full">Sign Out</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-stage">
+    <header class="chat-header">
+      <div class="chat-header-left">
+        <button type="button" class="btn btn-ghost btn-icon mobile-menu-btn" id="mobile-menu-btn" aria-label="Open menu">☰</button>
+        <div class="chat-title-wrap">
+          <div class="chat-title">Account &amp; Privacy</div>
+          <div class="chat-sub">Manage your display nickname, PQ identity keys, sessions, and data erasure</div>
+        </div>
+      </div>
+      <div class="chat-header-right">
+        <a class="btn btn-sm" href="/rooms">← Back to Rooms</a>
+      </div>
+    </header>
+
+    <div class="stage-scroll">
+      <div class="content-narrow">
+        {% if success %}
+        <div class="alert alert-success" role="status">{{ success }}</div>
+        {% endif %}
+        {% if error %}
+        <div class="alert alert-danger" role="alert">{{ error }}</div>
+        {% endif %}
+
+        <!-- 1. Change Nickname -->
+        <section class="card" aria-labelledby="profile-heading">
+          <h2 id="profile-heading" class="card-title">👤 Display Nickname</h2>
+          <p class="card-subtitle">Change how your name appears in every room. Updates live across active chats while preserving your cryptographic PQ identity.</p>
+
+          <div class="preview-row">
+            <div id="nickname-avatar-preview" class="avatar avatar-lg av-{{ (auth.avatar_hue // 30) % 12 }}">{{ auth.nickname[0]|upper }}</div>
+            <div>
+              <strong id="nickname-preview">{{ auth.nickname }}</strong>
+              <div class="field-hint">Sign-in handle: @{{ auth.handle }} · Safety emojis: {{ auth.safety_emojis }}</div>
+            </div>
+          </div>
+
+          <form method="post" action="/account/nickname">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+            <div class="field">
+              <label for="nickname-input">New Nickname</label>
+              <input id="nickname-input" type="text" name="nickname" value="{{ auth.nickname }}"
+                     minlength="2" maxlength="32" required/>
+              <span class="field-hint">2–32 characters. Unicode &amp; emojis allowed; invisible spoofing characters are blocked.</span>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Nickname</button>
+          </form>
+        </section>
+
+        <!-- 2. Post-Quantum Identity & Sessions -->
+        <section class="card" aria-labelledby="pq-identity-heading">
+          <h2 id="pq-identity-heading" class="card-title">🛡️ Post-Quantum Identity &amp; Sessions</h2>
+          <p class="card-subtitle">Your private ML-KEM-1024, X25519, ML-DSA-87, and Ed25519 keys are encrypted inside your Argon2id vault.</p>
+
+          <div class="field">
+            <label>Hybrid PQ Identity Fingerprint (SHA3-256)</label>
+            <div class="mono-code">{{ auth.fingerprint_hex }}</div>
+            <span class="field-hint">Visual digest: {{ auth.safety_emojis }}</span>
+          </div>
+
+          <div class="field">
+            <label>Active Sessions</label>
+            <p class="field-hint">You currently have <strong>{{ session_count }}</strong> active session(s).</p>
+          </div>
+          <form method="post" action="/account/sessions/revoke-others">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+            <button type="submit" class="btn btn-sm">Sign Out All Other Devices</button>
+          </form>
+        </section>
+
+        <!-- 3. Change Passphrase -->
+        <section class="card" aria-labelledby="passphrase-heading">
+          <h2 id="passphrase-heading" class="card-title">🔑 Rotate Passphrase</h2>
+          <p class="card-subtitle">Re-encrypts your PQ private key vault under a fresh Argon2id salt and rotates your session cookie.</p>
+
+          <form method="post" action="/account/passphrase">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+            <div class="field">
+              <label for="cur-pass">Current Passphrase</label>
+              <input id="cur-pass" type="password" name="current_password" autocomplete="current-password" required maxlength="128"/>
+            </div>
+            <div class="field">
+              <label for="new-pass">New Passphrase</label>
+              <input id="new-pass" type="password" name="new_password" autocomplete="new-password"
+                     required minlength="10" maxlength="128" data-passphrase-meter="new-pass-strength"/>
+              <div class="strength-bar" aria-hidden="true"><div id="new-pass-strength" class="strength-fill"></div></div>
+              <span id="new-pass-strength-label" class="field-hint">Minimum 10 characters</span>
+            </div>
+            <div class="field">
+              <label for="new-pass2">Confirm New Passphrase</label>
+              <input id="new-pass2" type="password" name="new_password_confirm" autocomplete="new-password" required minlength="10" maxlength="128"/>
+            </div>
+            <button type="submit" class="btn">Update Passphrase &amp; Re-encrypt Vault</button>
+          </form>
+        </section>
+
+        <!-- 4. Danger Zone: Delete Account & All Data -->
+        <section class="card card-danger" aria-labelledby="delete-heading">
+          <h2 id="delete-heading" class="card-title">🗑️ Delete Account &amp; Erase All Data</h2>
+          <p class="card-subtitle">This action is permanent and cannot be undone. Upon confirmation, SecChat atomically performs:</p>
+          <ul class="erasure-list">
+            <li>Immediate revocation of all your active sessions.</li>
+            <li>Cryptographic destruction of your ML-KEM-1024, X25519, ML-DSA-87, Ed25519 keys &amp; Argon2id vault.</li>
+            <li>Permanent deletion of every message you sent across all rooms (zero-filled via SQLite <code>secure_delete</code>).</li>
+            <li>Zero-overwrite and deletion of every encrypted GIF you uploaded.</li>
+            <li>Automatic ML-KEM-1024 + X25519 epoch key rotation on every room you participated in.</li>
+          </ul>
+
+          <form method="post" action="/account/delete">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+            <div class="field">
+              <label for="del-pass">Confirm Your Passphrase</label>
+              <input id="del-pass" type="password" name="current_password" autocomplete="current-password" required maxlength="128"/>
+            </div>
+            <div class="field">
+              <label for="delete-confirm-input">Type <code>DELETE</code> to confirm permanent erasure</label>
+              <input id="delete-confirm-input" type="text" name="confirm_phrase" placeholder="DELETE" autocomplete="off" required/>
+            </div>
+            <button type="submit" id="delete-account-btn" class="btn btn-danger" disabled>
+              Permanently Delete My Account &amp; All Data
+            </button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+{% endblock %}

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <meta name="referrer" content="no-referrer"/>
+  <title>{% block title %}SecChat{% endblock %}</title>
+  <link rel="stylesheet" href="/static/css/app.css"/>
+</head>
+<body>
+{% block body %}{% endblock %}
+<script src="/static/js/app.js" nonce="{{ csp_nonce }}" defer></script>
+{% block extra_scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,129 @@
+{% extends "base.html" %}
+{% block title %}Post-Quantum Security Audit · SecChat{% endblock %}
+
+{% block body %}
+<header class="topbar-simple">
+  <a class="brand-link" href="{% if auth %}/rooms{% else %}/login{% endif %}">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+        <path d="M9 12l2 2 4-4"/>
+      </svg>
+    </span>
+    <span>SecChat</span>
+  </a>
+  <div class="topbar-actions">
+    {% if auth %}
+    <a class="btn btn-sm" href="/rooms">← Rooms</a>
+    <a class="btn btn-sm" href="/account">⚙️ Account</a>
+    {% else %}
+    <a class="btn btn-sm btn-primary" href="/login">Sign In</a>
+    {% endif %}
+    <button type="button" class="btn btn-ghost btn-sm" data-theme-toggle>☀️ Light</button>
+  </div>
+</header>
+
+<main class="stage-scroll">
+  <div class="content-narrow">
+    <div class="page-head">
+      <div>
+        <h1>Post-Quantum Cryptography Specification</h1>
+        <p>Live runtime cryptographic verification and transparent threat model for {{ pq_report.protocol_version }}</p>
+      </div>
+      <span class="pill pill-success">✅ Startup Self-Tests Passed ({{ pq_report.elapsed_ms }} ms)</span>
+    </div>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-val">NIST Level {{ pq_report.nist_level }}</div>
+        <div class="stat-label">256-bit Post-Quantum Security</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">ML-KEM-1024</div>
+        <div class="stat-label">FIPS 203 + X25519 Hybrid KEM</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">ML-DSA-87</div>
+        <div class="stat-label">FIPS 204 + Ed25519 Dual Signatures</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">XChaCha20</div>
+        <div class="stat-label">Poly1305 AEAD · 192-bit Nonce</div>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2 class="card-title">Verified Cryptographic Primitives</h2>
+      <p class="card-subtitle">Every primitive below executes real compiled Rust/C backends and passes startup Known-Answer &amp; tamper-rejection checks.</p>
+      <table class="spec-table">
+        <thead>
+          <tr><th>Layer</th><th>Algorithm &amp; Standard</th><th>Verified Sizes / Parameters</th><th>Role</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Key Encapsulation</strong></td>
+            <td><code>{{ pq_report.primitives.kem.name }}</code><br/><span class="field-hint">{{ pq_report.primitives.kem.standard }}</span></td>
+            <td>PK: {{ pq_report.primitives.kem.pq_public_key_bytes }} B · CT: {{ pq_report.primitives.kem.pq_ciphertext_bytes }} B<br/>Combiner: SHA3-512 (512-bit)</td>
+            <td>Room epoch key establishment &amp; automatic Post-Compromise re-keying</td>
+          </tr>
+          <tr>
+            <td><strong>Digital Signatures</strong></td>
+            <td><code>{{ pq_report.primitives.signature.name }}</code><br/><span class="field-hint">{{ pq_report.primitives.signature.standard }}</span></td>
+            <td>PK: {{ pq_report.primitives.signature.pq_public_key_bytes }} B · Sig: {{ pq_report.primitives.signature.pq_signature_bytes }} B<br/>FIPS 204 domain context bound</td>
+            <td>Dual PQ + classical authenticity on every message &amp; epoch transition</td>
+          </tr>
+          <tr>
+            <td><strong>Symmetric AEAD</strong></td>
+            <td><code>{{ pq_report.primitives.aead.name }}</code><br/><span class="field-hint">{{ pq_report.primitives.aead.standard }}</span></td>
+            <td>{{ pq_report.primitives.aead.key_bits }}-bit key · {{ pq_report.primitives.aead.nonce_bits }}-bit random nonce · {{ pq_report.primitives.aead.tag_bits }}-bit tag</td>
+            <td>Per-message HKDF-SHA-512 ratcheted encryption for text, emojis, &amp; GIF blobs with strict AAD</td>
+          </tr>
+          <tr>
+            <td><strong>Auth &amp; Vault KDF</strong></td>
+            <td><code>{{ pq_report.primitives.kdf.name }}</code><br/><span class="field-hint">{{ pq_report.primitives.kdf.standard }}</span></td>
+            <td>{{ pq_report.primitives.kdf.argon2_memory_mib }} MiB RAM · t={{ pq_report.primitives.kdf.argon2_time_cost }} · p=2</td>
+            <td>Passphrase hashing (timing-equalized) &amp; encrypted PQ private key vault wrapping</td>
+          </tr>
+          <tr>
+            <td><strong>Optional E2EE Layer</strong></td>
+            <td><code>WebCrypto AES-256-GCM</code><br/><span class="field-hint">PBKDF2-SHA-512 (600,000 iters)</span></td>
+            <td>256-bit key · 96-bit CSPRNG IV · Room-bound AAD</td>
+            <td>Optional client-side zero-knowledge encryption stacked inside the server PQ envelope</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2 class="card-title">Honest Threat Model &amp; Application Security</h2>
+      <table class="spec-table">
+        <thead>
+          <tr><th>Control</th><th>Implementation</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Default vs E2EE Mode</strong></td>
+            <td>By default, SecChat encrypts and hybrid-PQ-signs all messages and GIFs at rest and across room epochs on the server so any browser can join effortlessly. When participants enable the optional <strong>Zero-Knowledge E2EE Shield</strong> inside a room, plaintext never reaches the server.</td>
+          </tr>
+          <tr>
+            <td><strong>XSS &amp; Injection Defense</strong></td>
+            <td>Strict per-request nonce CSP (<code>script-src 'self' 'nonce-...'</code>, <code>object-src 'none'</code>, <code>frame-ancestors 'none'</code>), zero third-party CDNs or external fonts, zero <code>innerHTML</code> with untrusted content, parameterized SQLite queries.</td>
+          </tr>
+          <tr>
+            <td><strong>CSRF &amp; Session Hardening</strong></td>
+            <td><code>__Host-</code> Secure HttpOnly <code>SameSite=Strict</code> cookies, SHA-256 hashed session IDs in DB, cookie-bound encrypted session vaults, HMAC-SHA256 CSRF tokens + <code>Origin</code>/<code>Sec-Fetch-Site</code> enforcement.</td>
+          </tr>
+          <tr>
+            <td><strong>GIF &amp; Media Hardening</strong></td>
+            <td>Magic-byte verification, decompression-bomb pixel &amp; frame caps, full Pillow decode + clean re-encode stripping EXIF/comments/polyglots, PQ encryption at rest, sandboxed media CSP (<code>default-src 'none'; sandbox</code>).</td>
+          </tr>
+          <tr>
+            <td><strong>Right to Erasure</strong></td>
+            <td>SQLite <code>PRAGMA secure_delete = ON</code>, atomic user/session/message/key deletion, zero-overwrite of encrypted media files, immediate room PQ epoch rotation, and live SSE purge broadcast.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+</main>
+{% endblock %}

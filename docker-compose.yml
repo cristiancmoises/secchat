@@ -4,14 +4,30 @@ services:
     container_name: secchat
     restart: unless-stopped
     ports:
-      - "8100:8000"
+      - "${SECCHAT_BIND:-127.0.0.1:8100}:8000"
     environment:
-      - SERVER_SECRET=${SERVER_SECRET:-change-this-in-production-min-32-chars!!}
+      - SERVER_SECRET=${SERVER_SECRET:?SERVER_SECRET must be set in .env (min 32 random chars)}
+      - COOKIE_SECURE=${COOKIE_SECURE:-true}
+      - APP_ORIGIN=${APP_ORIGIN:-}
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      - SECCHAT_DATA_DIR=/data
+    volumes:
+      - secchat-data:/data
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    mem_limit: 768m
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/')"]
+      test: ["CMD", "python", "-c", "import urllib.request; r = urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=4); assert r.status == 200"]
       interval: 30s
-      timeout: 10s
+      timeout: 5s
       retries: 3
+      start_period: 15s
+
+volumes:
+  secchat-data:
 
 networks:
   default:

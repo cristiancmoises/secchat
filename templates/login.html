@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Sign In · SecChat{% endblock %}
+
+{% block body %}
+<header class="topbar-simple">
+  <a class="brand-link" href="/">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+        <path d="M9 12l2 2 4-4"/>
+      </svg>
+    </span>
+    <span>SecChat</span>
+  </a>
+  <div class="topbar-actions">
+    <a class="btn btn-ghost btn-sm" href="/crypto-info">🛡️ PQ Security</a>
+    <button type="button" class="btn btn-ghost btn-sm" data-theme-toggle>☀️ Light</button>
+  </div>
+</header>
+
+<main class="auth-wrap">
+  <section class="auth-card" aria-label="Account access">
+    <div class="auth-hero">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+          <circle cx="12" cy="11" r="2.2"/>
+        </svg>
+      </span>
+      <h1>Welcome to SecChat</h1>
+      <p>Fast, friendly chat protected with NIST Level-5 post-quantum cryptography.</p>
+      <div class="auth-pills">
+        <span class="pill pill-pq">ML-KEM-1024 + X25519</span>
+        <span class="pill pill-success">ML-DSA-87 + Ed25519</span>
+        <span class="pill">XChaCha20-Poly1305</span>
+      </div>
+    </div>
+
+    {% if notice %}
+    <div class="alert alert-success" role="status">{{ notice }}</div>
+    {% endif %}
+    {% if error %}
+    <div class="alert alert-danger" role="alert">{{ error }}</div>
+    {% endif %}
+
+    <div class="tabs" role="tablist" aria-label="Authentication mode">
+      <button type="button" class="tab-btn {% if active_tab != 'register' %}active{% endif %}"
+              role="tab" aria-selected="{{ 'false' if active_tab == 'register' else 'true' }}"
+              data-auth-tab="signin">Sign In</button>
+      <button type="button" class="tab-btn {% if active_tab == 'register' %}active{% endif %}"
+              role="tab" aria-selected="{{ 'true' if active_tab == 'register' else 'false' }}"
+              data-auth-tab="register">Create Account</button>
+    </div>
+
+    <div data-auth-panel="signin" class="{% if active_tab == 'register' %}hidden{% endif %}">
+      <form method="post" action="/login" autocomplete="on">
+        <div class="field">
+          <label for="signin-handle">Handle</label>
+          <input id="signin-handle" type="text" name="handle" placeholder="e.g. alice"
+                 autocomplete="username" required maxlength="30"/>
+        </div>
+        <div class="field">
+          <label for="signin-pass">Passphrase</label>
+          <input id="signin-pass" type="password" name="password" placeholder="Enter your passphrase"
+                 autocomplete="current-password" required maxlength="128"/>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Sign In</button>
+      </form>
+    </div>
+
+    <div data-auth-panel="register" class="{% if active_tab != 'register' %}hidden{% endif %}">
+      <form method="post" action="/register" autocomplete="on">
+        <div class="field">
+          <label for="reg-handle">Account Handle</label>
+          <input id="reg-handle" type="text" name="handle" placeholder="e.g. alice_sec"
+                 pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{2,29}" autocomplete="username" required maxlength="30"/>
+          <span class="field-hint">3–30 chars (letters, numbers, ., _, -). Used for sign in.</span>
+        </div>
+        <div class="field">
+          <label for="reg-nick">Display Nickname (optional)</label>
+          <input id="reg-nick" type="text" name="nickname" placeholder="e.g. Alice 🛡️"
+                 maxlength="32"/>
+          <span class="field-hint">Shown in rooms — you can change your nickname anytime.</span>
+        </div>
+        <div class="field">
+          <label for="reg-pass">Passphrase</label>
+          <input id="reg-pass" type="password" name="password" placeholder="At least 10 characters"
+                 autocomplete="new-password" required minlength="10" maxlength="128"
+                 data-passphrase-meter="reg-strength"/>
+          <div class="strength-bar" aria-hidden="true"><div id="reg-strength" class="strength-fill"></div></div>
+          <span id="reg-strength-label" class="field-hint">Minimum 10 characters — protects your Argon2id PQ key vault.</span>
+        </div>
+        <div class="field">
+          <label for="reg-pass2">Confirm Passphrase</label>
+          <input id="reg-pass2" type="password" name="password_confirm" placeholder="Repeat passphrase"
+                 autocomplete="new-password" required minlength="10" maxlength="128"/>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full">Generate PQ Keys &amp; Create Account</button>
+      </form>
+    </div>
+  </section>
+</main>
+{% endblock %}

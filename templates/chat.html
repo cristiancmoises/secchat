@@ -1,0 +1,220 @@
+{% extends "base.html" %}
+{% block title %}#{{ room.room_id }} · SecChat{% endblock %}
+
+{% block body %}
+<div class="sidebar-backdrop" id="sidebar-backdrop"></div>
+<div class="app-shell">
+  <aside class="sidebar" id="app-sidebar" aria-label="Rooms and profile">
+    <div class="sidebar-top">
+      <a class="brand-link" href="/rooms">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </span>
+        <span>SecChat</span>
+      </a>
+      <span class="pill pill-pq">PQ-L5</span>
+    </div>
+
+    <div class="sidebar-scroll">
+      <div class="sidebar-heading">
+        <span>Rooms</span>
+        <a href="/rooms">All</a>
+      </div>
+      <nav class="room-nav-list" aria-label="Chat rooms">
+        {% for r in rooms %}
+        <a class="room-nav-item {% if r.room_id == room.room_id %}active{% endif %}" href="/chat/{{ r.room_id }}">
+          <span><span class="room-nav-hash">#</span>{{ r.room_id }}</span>
+          <span class="room-nav-count">{{ r.msg_count }}</span>
+        </a>
+        {% endfor %}
+      </nav>
+
+      <div class="sidebar-quick-create">
+        <form method="post" action="/rooms/create">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+          <label for="quick-room" class="sr-only">New room name</label>
+          <input id="quick-room" type="text" name="room_name" placeholder="New room..." required maxlength="32"/>
+          <button type="submit" class="btn btn-sm btn-primary">+</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      <div class="user-card">
+        <div class="avatar av-{{ (auth.avatar_hue // 30) % 12 }}" data-avatar-for="{{ auth.user_id }}">{{ auth.nickname[0]|upper }}</div>
+        <div class="user-card-meta">
+          <div class="user-card-nick" data-nickname-for="{{ auth.user_id }}">{{ auth.nickname }}</div>
+          <div class="user-card-handle">@{{ auth.handle }}</div>
+        </div>
+      </div>
+      <div class="sidebar-footer-links">
+        <a class="btn btn-sm" href="/account">⚙️ Account</a>
+        <a class="btn btn-sm" href="/crypto-info">🛡️ Crypto</a>
+        <button type="button" class="btn btn-sm" data-theme-toggle>☀️ Light</button>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+          <button type="submit" class="btn btn-sm btn-full">Sign Out</button>
+        </form>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-stage">
+    <header class="chat-header">
+      <div class="chat-header-left">
+        <button type="button" class="btn btn-ghost btn-icon mobile-menu-btn" id="mobile-menu-btn" aria-label="Toggle rooms menu">☰</button>
+        <div class="chat-title-wrap">
+          <div class="chat-title"># {{ room.room_id }}</div>
+          <div class="chat-sub">
+            <span class="live-dot" id="live-dot" aria-hidden="true"></span>
+            <span id="live-status-text">Live</span>
+            <span>·</span>
+            <span id="online-count">1 online</span>
+            <span id="e2ee-status-pill" class="pill pill-warn hidden"></span>
+          </div>
+        </div>
+      </div>
+      <div class="chat-header-right">
+        <button type="button" class="btn btn-sm pill-pq" id="pq-drawer-toggle">
+          🛡️ <span id="room-epoch-label">Epoch #{{ room.current_epoch }}</span> · PQ Shield
+        </button>
+      </div>
+    </header>
+
+    <!-- Collapsible PQ Security & Optional Zero-Knowledge E2EE Shield -->
+    <section class="pq-drawer hidden" id="pq-drawer" aria-label="Room cryptographic security details">
+      <div class="pq-drawer-grid">
+        <div class="pq-meta-box">
+          <h3>🛡️ Hybrid Post-Quantum Envelope (Always On)</h3>
+          <p class="field-hint">ML-KEM-1024 (FIPS 203) + X25519 epoch KEM · ML-DSA-87 (FIPS 204) + Ed25519 message signatures · XChaCha20-Poly1305 AEAD + strict AAD.</p>
+          <p class="field-hint">Epoch Fingerprint: <span class="mono-code" id="room-epoch-fp">{{ room.epoch_fp or 'verified' }}</span></p>
+          <div class="e2ee-row">
+            <button type="button" class="btn btn-sm" id="rekey-btn">🔄 Rotate PQ Epoch Keys</button>
+            <a class="btn btn-sm btn-ghost" href="/crypto-info">Full Audit →</a>
+          </div>
+        </div>
+
+        <div class="pq-meta-box">
+          <h3>🔒 Optional Zero-Knowledge Browser E2EE</h3>
+          <p class="field-hint">Set a shared room passphrase known only to participants. Messages and uploaded GIFs are encrypted locally via WebCrypto AES-256-GCM (PBKDF2-SHA-512 600k) before leaving your browser.</p>
+          <div class="e2ee-row">
+            <input type="password" id="e2ee-passphrase-input" placeholder="Shared secret (min 8 chars)" autocomplete="off"/>
+            <button type="button" class="btn btn-sm btn-primary" id="e2ee-enable-btn">Enable</button>
+            <button type="button" class="btn btn-sm btn-danger hidden" id="e2ee-clear-btn">Clear</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Message Stream -->
+    <div class="messages-wrap">
+      <div class="messages-feed" id="messages-feed" role="log" aria-live="polite" aria-label="Chat messages">
+        {% if not messages %}
+        <div class="empty-chat">
+          <div class="empty-chat-icon">🛡️💬</div>
+          <h2>#{{ room.room_id }} is ready</h2>
+          <p>Say hello with a message, emoji, or animated GIF. Every transmission is PQ-encrypted and hybrid-signed.</p>
+        </div>
+        {% endif %}
+        <noscript>
+          {% for msg in messages %}
+          <div class="msg-row {% if msg.author_uid == auth.user_id %}msg-self{% else %}msg-other{% endif %}">
+            <div class="avatar avatar-sm av-{{ (msg.avatar_hue // 30) % 12 }}">{{ msg.author_nickname[0]|upper }}</div>
+            <div class="msg-bubble">
+              <div class="msg-head">
+                <span class="msg-author">{{ msg.author_nickname }}</span>
+                {% if msg.pq_verified %}<span class="msg-pq-badge">🛡️</span>{% endif %}
+              </div>
+              {% if msg.content_type in ('gif', 'curated_gif') %}
+                {% set g = msg.payload.gif if msg.content_type == 'gif' else msg.payload.curated_gif %}
+                <div class="msg-gif-wrap"><img class="msg-gif-img" src="{{ g.url }}" alt="GIF"/></div>
+              {% endif %}
+              {% if msg.payload.text %}
+                <div class="msg-text">{{ msg.payload.text }}</div>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </noscript>
+      </div>
+
+      <button type="button" id="new-msg-pill" class="btn btn-primary btn-sm new-msg-pill hidden">
+        ↓ New messages
+      </button>
+    </div>
+
+    <!-- Composer + Popovers -->
+    <div class="composer-area">
+      <!-- Emoji Picker Popover -->
+      <div class="picker-popover hidden" id="emoji-popover" role="dialog" aria-label="Emoji picker">
+        <div class="picker-header">
+          <label for="emoji-search" class="sr-only">Search emojis</label>
+          <input type="search" id="emoji-search" placeholder="Search emojis (e.g. fire, heart, shield)..."/>
+        </div>
+        <div class="emoji-cats" id="emoji-cats"></div>
+        <div class="emoji-grid" id="emoji-grid"></div>
+      </div>
+
+      <!-- GIF Picker & Encrypted Uploader Popover -->
+      <div class="picker-popover hidden" id="gif-popover" role="dialog" aria-label="GIF picker and uploader">
+        <div class="gif-tabs">
+          <button type="button" class="tab-btn active" data-gif-tab="curated">✨ Instant GIFs</button>
+          <button type="button" class="tab-btn" data-gif-tab="upload">⬆️ Upload GIF</button>
+        </div>
+
+        <div id="gif-curated-pane">
+          <div class="picker-header">
+            <label for="gif-search" class="sr-only">Search reaction GIFs</label>
+            <input type="search" id="gif-search" placeholder="Search reaction GIFs (party, fire, rocket)..."/>
+          </div>
+          <div class="gif-grid" id="gif-grid"></div>
+        </div>
+
+        <div id="gif-upload-pane" class="gif-upload-pane hidden">
+          <div class="dropzone" id="gif-dropzone" role="button" tabindex="0">
+            <strong>Drop a GIF / animated WebP here or click to browse</strong>
+            <p>Max {{ max_gif_mb }} MiB · Metadata stripped · PQ encrypted at rest · Paste with Ctrl+V</p>
+            <input type="file" id="gif-file-input" class="hidden" accept="image/gif,image/webp,.gif,.webp"/>
+          </div>
+          <div id="gif-preview-wrap" class="hidden">
+            <img id="gif-preview-img" class="gif-preview-img" alt="Selected GIF preview"/>
+          </div>
+          <input type="text" id="gif-caption-input" placeholder="Optional caption..." maxlength="300"/>
+          <button type="button" class="btn btn-primary btn-full" id="gif-upload-send-btn" disabled>
+            Send Encrypted GIF
+          </button>
+        </div>
+      </div>
+
+      <form method="post" action="/chat/{{ room.room_id }}/send" id="chat-composer-form" class="composer-bar">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}"/>
+        <button type="button" class="btn btn-ghost btn-icon" id="emoji-toggle-btn" title="Insert emoji" aria-label="Insert emoji">😊</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="gif-toggle-btn" title="Send GIF" aria-label="Send GIF">GIF</button>
+        <label for="message-input" class="sr-only">Message</label>
+        <textarea id="message-input" name="message" rows="1" maxlength="{{ max_msg_len }}"
+                  placeholder="Write a message, drop a GIF, or add emojis..." required></textarea>
+        <button type="submit" class="btn btn-primary" id="send-btn">Send</button>
+      </form>
+
+      <div class="composer-meta">
+        <span>🛡️ ML-KEM-1024 + X25519 · ML-DSA-87 signed · Enter to send, Shift+Enter for new line</span>
+        <span id="char-count"></span>
+      </div>
+      <noscript>
+        <div class="composer-meta">
+          <a href="/chat/{{ room.room_id }}">↻ Refresh room messages (no-JS mode)</a>
+        </div>
+      </noscript>
+    </div>
+  </main>
+</div>
+
+<script type="application/json" id="secchat-boot-data" nonce="{{ csp_nonce }}">{{ boot_json | safe }}</script>
+{% endblock %}
+
+{% block extra_scripts %}
+<script src="/static/js/chat.js" nonce="{{ csp_nonce }}" defer></script>
+{% endblock %}
