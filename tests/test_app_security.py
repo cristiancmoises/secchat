@@ -52,9 +52,19 @@ def test_healthz_and_security_headers(client):
     assert r1.status_code == 200
     assert r1.headers["x-frame-options"] == "DENY"
     assert r1.headers["x-content-type-options"] == "nosniff"
-    assert r1.headers["referrer-policy"] == "no-referrer"
+    assert r1.headers["referrer-policy"] == "same-origin"
     assert "strict-transport-security" in r1.headers
     assert "no-store" in r1.headers["cache-control"]
+
+    # HEAD & favicon & GET /register redirect
+    assert client.head("/healthz").status_code == 200
+    assert client.head("/login").status_code == 200
+    fav = client.get("/favicon.ico")
+    assert fav.status_code == 200
+    assert "svg" in fav.headers["content-type"]
+    reg_get = client.get("/register", follow_redirects=False)
+    assert reg_get.status_code == 302
+    assert reg_get.headers["location"] == "/login?tab=register"
 
     csp1 = r1.headers["content-security-policy"]
     csp2 = r2.headers["content-security-policy"]
@@ -79,13 +89,71 @@ def test_csrf_and_cross_origin_protection(client):
     )
     assert r2.status_code == 403
 
-    # Foreign Origin rejected
+    # Foreign Origin rejected even with Sec-Fetch-Site: same-origin
     r3 = client.post(
         "/api/chat/general/messages",
         json={"text": "hello"},
-        headers={"X-CSRF-Token": csrf, "Origin": "https://evil.example"},
+        headers={"X-CSRF-Token": csrf, "Origin": "https://evil.example", "Sec-Fetch-Site": "same-origin"},
     )
     assert r3.status_code == 403
+
+    # Privacy browsers (LibreWolf/Tor/Firefox/Safari) sending Origin: null on same-origin POST
+    r_null_same = client.post(
+        "/api/chat/general/messages",
+        json={"text": "privacy browser ok"},
+        headers={"X-CSRF-Token": csrf, "Origin": "null", "Sec-Fetch-Site": "same-origin"},
+    )
+    assert r_null_same.status_code == 201
+
+    # Explicit default port (:80 / :443) normalized cleanly
+    r_port = client.post(
+        "/api/chat/general/messages",
+        json={"text": "default port ok"},
+        headers={"X-CSRF-Token": csrf, "Origin": "http://testserver:80", "Sec-Fetch-Site": "same-origin"},
+    )
+    assert r_port.status_code == 201
+
+
+def test_preauth_origin_null_privacy_browsers_vs_cross_site_attack(client):
+    # 1. Unverified Origin: null WITHOUT Sec-Fetch-Site and WITHOUT auth_csrf is blocked (403)
+    bad_null = client.post(
+        "/register",
+        data={"handle": "attacker1", "password": "ValidPassword#2026", "password_confirm": "ValidPassword#2026"},
+        headers={"Origin": "null"},
+        follow_redirects=False,
+    )
+    assert bad_null.status_code == 403
+
+    # 2. Privacy browser sending Origin: null WITH Sec-Fetch-Site: same-origin succeeds
+    ok_sfs = client.post(
+        "/register",
+        data={"handle": "librewolf_usr", "nickname": "LibreWolf 🦊", "password": "ValidPassword#2026", "password_confirm": "ValidPassword#2026"},
+        headers={"Origin": "null", "Sec-Fetch-Site": "same-origin"},
+        follow_redirects=False,
+    )
+    assert ok_sfs.status_code == 303
+    assert ok_sfs.headers["location"] == "/rooms"
+
+    # 3. Older privacy browser sending Origin: null WITHOUT Sec-Fetch-Site succeeds with valid auth_csrf
+    client.cookies.clear()
+    login_page = client.get("/login?tab=register")
+    assert login_page.status_code == 200
+    m = re.search(r'name="auth_csrf"\s+value="([0-9a-f]{64})"', login_page.text)
+    assert m, "auth_csrf hidden input missing on /login"
+    ok_csrf = client.post(
+        "/register",
+        data={
+            "handle": "tor_privacy",
+            "nickname": "Tor User 🛡️",
+            "password": "ValidPassword#2026",
+            "password_confirm": "ValidPassword#2026",
+            "auth_csrf": m.group(1),
+        },
+        headers={"Origin": "null"},
+        follow_redirects=False,
+    )
+    assert ok_csrf.status_code == 303
+    assert ok_csrf.headers["location"] == "/rooms"
 
 
 def test_emojis_gifs_xss_safety_rekey_and_nickname_update(client):

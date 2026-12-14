@@ -101,10 +101,37 @@ def run_benchmark() -> dict[str, object]:
         author_identity=user_id_obj,
     )
 
-    # Argon2id timing parity check (existing user wrong pw vs unknown user)
+    # Argon2id timing parity check — interleaved to cancel host CPU contention drift
     pw_hash = hash_passphrase("BenchmarkCorrectPass#2026")
-    t_exist = _measure(lambda: verify_passphrase(pw_hash, "WrongPassword#2026"), iters=4, warmup=1)
-    t_missing = _measure(lambda: verify_passphrase(None, "WrongPassword#2026"), iters=4, warmup=1)
+    verify_passphrase(pw_hash, "WrongPassword#2026")
+    verify_passphrase(None, "WrongPassword#2026")
+    exist_ms: list[float] = []
+    missing_ms: list[float] = []
+    for _ in range(5):
+        t0 = time.perf_counter()
+        verify_passphrase(pw_hash, "WrongPassword#2026")
+        exist_ms.append((time.perf_counter() - t0) * 1000.0)
+        t1 = time.perf_counter()
+        verify_passphrase(None, "WrongPassword#2026")
+        missing_ms.append((time.perf_counter() - t1) * 1000.0)
+    exist_ms.sort()
+    missing_ms.sort()
+    t_exist = {
+        "iters": 5,
+        "mean_ms": round(statistics.fmean(exist_ms), 4),
+        "p50_ms": round(exist_ms[2], 4),
+        "p95_ms": round(exist_ms[-1], 4),
+        "p99_ms": round(exist_ms[-1], 4),
+        "ops_per_sec": round(5000.0 / sum(exist_ms), 1),
+    }
+    t_missing = {
+        "iters": 5,
+        "mean_ms": round(statistics.fmean(missing_ms), 4),
+        "p50_ms": round(missing_ms[2], 4),
+        "p95_ms": round(missing_ms[-1], 4),
+        "p99_ms": round(missing_ms[-1], 4),
+        "ops_per_sec": round(5000.0 / sum(missing_ms), 1),
+    }
     timing_ratio = round(t_exist["p50_ms"] / max(t_missing["p50_ms"], 0.001), 3)
 
     gif_enc = _measure(lambda: aead_encrypt(aead_key, gif_1mb, aead_aad), iters=30, warmup=2)

@@ -38,6 +38,7 @@ class Settings:
     epoch_rotate_messages: int
     trusted_proxies: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]
     app_origin: str | None
+    app_origins: tuple[str, ...] = ()
 
 
 def _parse_bool(value: str | None, default: bool) -> bool:
@@ -84,9 +85,11 @@ def load_settings() -> Settings:
         "TRUSTED_PROXIES",
         "127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16",
     )
-    app_origin = os.environ.get("APP_ORIGIN")
-    if app_origin:
-        app_origin = app_origin.strip().rstrip("/")
+    raw_origins = os.environ.get("APP_ORIGIN") or ""
+    origins_list = tuple(
+        item.strip().rstrip("/") for item in raw_origins.split(",") if item.strip()
+    )
+    app_origin = origins_list[0] if origins_list else None
 
     return Settings(
         server_secret=server_secret,
@@ -105,4 +108,5 @@ def load_settings() -> Settings:
         epoch_rotate_messages=int(os.environ.get("EPOCH_ROTATE_MESSAGES", "100")),
         trusted_proxies=_parse_trusted_proxies(trusted_raw),
         app_origin=app_origin,
+        app_origins=origins_list,
     )

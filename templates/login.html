@@ -54,6 +54,7 @@
 
     <div data-auth-panel="signin" class="{% if active_tab == 'register' %}hidden{% endif %}">
       <form method="post" action="/login" autocomplete="on">
+        <input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"/>
         <div class="field">
           <label for="signin-handle">Handle</label>
           <input id="signin-handle" type="text" name="handle" placeholder="e.g. alice"
@@ -70,6 +71,7 @@
 
     <div data-auth-panel="register" class="{% if active_tab != 'register' %}hidden{% endif %}">
       <form method="post" action="/register" autocomplete="on">
+        <input type="hidden" name="auth_csrf" value="{{ auth_csrf }}"/>
         <div class="field">
           <label for="reg-handle">Account Handle</label>
           <input id="reg-handle" type="text" name="handle" placeholder="e.g. alice_sec"

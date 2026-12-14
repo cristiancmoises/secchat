@@ -146,28 +146,103 @@ class SlidingWindowRateLimiter:
         self._buckets.clear()
 
 
-def verify_same_origin(request: Request, settings: Settings) -> None:
-    """Reject cross-site state-changing requests via Sec-Fetch-Site and Origin/Referer."""
+def _normalize_host(netloc: str, scheme: str = "") -> str:
+    """Lowercase host and strip default ports (:443 for https, :80 for http)."""
+    h = (netloc or "").strip().lower()
+    if not h:
+        return ""
+    if scheme == "https" and h.endswith(":443"):
+        return h[:-4]
+    if scheme == "http" and h.endswith(":80"):
+        return h[:-3]
+    if not scheme:
+        if h.endswith(":443"):
+            return h[:-4]
+        if h.endswith(":80"):
+            return h[:-3]
+    return h
+
+
+def _is_trusted_peer(request: Request, settings: Settings) -> bool:
+    peer_host = request.client.host if request.client else "127.0.0.1"
+    try:
+        peer_ip = ipaddress.ip_address(peer_host)
+    except ValueError:
+        return False
+    return any(peer_ip in net for net in settings.trusted_proxies)
+
+
+def _collect_allowed_hosts(request: Request, settings: Settings) -> set[str]:
+    allowed: set[str] = set()
+    host_hdr = _normalize_host(request.headers.get("host") or "")
+    if host_hdr:
+        allowed.add(host_hdr)
+
+    if _is_trusted_peer(request, settings):
+        xfh = (request.headers.get("x-forwarded-host") or "").strip()
+        if xfh:
+            first_host = _normalize_host(xfh.split(",")[0])
+            if first_host:
+                allowed.add(first_host)
+        fwd = (request.headers.get("forwarded") or "").strip()
+        if fwd:
+            m = re.search(r'(?:^|[;,\s])host=("?)([^";,\s]+)\1', fwd, re.IGNORECASE)
+            if m:
+                fh = _normalize_host(m.group(2))
+                if fh:
+                    allowed.add(fh)
+
+    configured = list(getattr(settings, "app_origins", ()) or ())
+    if settings.app_origin and settings.app_origin not in configured:
+        configured.append(settings.app_origin)
+    for raw_origin in configured:
+        parsed_app = urlparse(raw_origin)
+        norm = _normalize_host(parsed_app.netloc, parsed_app.scheme.lower())
+        if norm:
+            allowed.add(norm)
+
+    return allowed
+
+
+def verify_same_origin(
+    request: Request, settings: Settings, *, has_verified_csrf: bool = False
+) -> None:
+    """Reject cross-site state-changing requests via Fetch Metadata (Sec-Fetch-Site) and Origin.
+
+    Compatibility with hardened privacy browsers (LibreWolf, Tor Browser, Firefox RFP, Safari):
+    - When `Sec-Fetch-Site` is present and not `same-origin`/`none`, always reject 403.
+    - When `Origin: null` is sent on a genuine same-origin POST (e.g., strict referrer/privacy
+      mode or redirects), allow ONLY if `Sec-Fetch-Site: same-origin` OR a verified CSRF token
+      proves same-origin provenance. Unverified `Origin: null` (sandboxed cross-site iframe) is
+      rejected with 403.
+    - Default ports (`:443` / `:80`) are normalized before comparing against allowed hosts.
+    """
     sfs = (request.headers.get("sec-fetch-site") or "").strip().lower()
     if sfs and sfs not in {"same-origin", "none"}:
         raise HTTPException(status_code=403, detail="Cross-site request blocked")
 
+    allowed_hosts = _collect_allowed_hosts(request, settings)
     origin = (request.headers.get("origin") or "").strip().rstrip("/")
     if origin:
-        allowed_hosts = set()
-        host_hdr = (request.headers.get("host") or "").strip().lower()
-        if host_hdr:
-            allowed_hosts.add(host_hdr)
-        xfh = (request.headers.get("x-forwarded-host") or "").strip().lower()
-        if xfh:
-            allowed_hosts.add(xfh.split(",")[0].strip())
-        if settings.app_origin:
-            parsed_app = urlparse(settings.app_origin)
-            if parsed_app.netloc:
-                allowed_hosts.add(parsed_app.netloc.lower())
+        if origin.lower() == "null":
+            if sfs == "same-origin" or has_verified_csrf:
+                return
+            raise HTTPException(status_code=403, detail="Origin mismatch")
 
         parsed_origin = urlparse(origin)
-        if parsed_origin.scheme not in {"http", "https"} or parsed_origin.netloc.lower() not in allowed_hosts:
+        scheme = parsed_origin.scheme.lower()
+        norm_origin_host = _normalize_host(parsed_origin.netloc, scheme)
+        if scheme not in {"http", "https"} or not norm_origin_host or norm_origin_host not in allowed_hosts:
+            raise HTTPException(status_code=403, detail="Origin mismatch")
+        return
+
+    # Fallback: if Origin is absent but Referer is present, validate Referer host
+    referer = (request.headers.get("referer") or "").strip()
+    if referer and sfs != "same-origin":
+        parsed_ref = urlparse(referer)
+        scheme = parsed_ref.scheme.lower()
+        norm_ref_host = _normalize_host(parsed_ref.netloc, scheme)
+        if scheme in {"http", "https"} and norm_ref_host and norm_ref_host not in allowed_hosts:
             raise HTTPException(status_code=403, detail="Origin mismatch")
 
 

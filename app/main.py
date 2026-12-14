@@ -63,9 +63,24 @@ class AuthContext:
 
 
 def _wants_json(request: Request) -> bool:
-    accept = (request.headers.get("accept") or "").lower()
+    if request.url.path.startswith("/api/"):
+        return True
     xrw = (request.headers.get("x-requested-with") or "").lower()
-    return "application/json" in accept or xrw == "fetch" or request.url.path.startswith("/api/")
+    if xrw == "fetch":
+        return True
+    accept = (request.headers.get("accept") or "").lower()
+    return "application/json" in accept and "text/html" not in accept
+
+
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">'
+    '<rect width="32" height="32" rx="8" fill="#0d131a"/>'
+    '<path d="M16 5L7 8.5v7c0 5.5 3.8 10.2 9 11.8 5.2-1.6 9-6.3 9-11.8v-7L16 5z" '
+    'fill="rgba(45,212,191,0.18)" stroke="#2dd4bf" stroke-width="2" stroke-linejoin="round"/>'
+    '<path d="M12.5 16l2.5 2.5 5-5" fill="none" stroke="#2dd4bf" stroke-width="2.2" '
+    'stroke-linecap="round" stroke-linejoin="round"/>'
+    "</svg>"
+)
 
 
 def _safe_json_for_script(obj: Any) -> str:
@@ -130,7 +145,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Referrer-Policy"] = "same-origin"
         response.headers["Permissions-Policy"] = (
             "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()"
         )
@@ -232,10 +247,28 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return ctx
 
     def verify_csrf(request: Request, auth: AuthContext, form_csrf: str | None = None) -> None:
-        verify_same_origin(request, cfg)
         token = request.headers.get("x-csrf-token") or form_csrf
         if not crypto.verify_csrf_token(auth.session_hash, token):
             raise HTTPException(status_code=403, detail="Invalid or missing CSRF token")
+        verify_same_origin(request, cfg, has_verified_csrf=True)
+
+    auth_csrf_cookie_name = "__Host-secchat_csrf" if cfg.cookie_secure else "secchat_csrf"
+
+    def issue_auth_csrf_token() -> tuple[str, str]:
+        """Create a double-submit signed pre-auth CSRF token pair (cookie_val, form_val)."""
+        nonce = secrets.token_hex(16)
+        sig = crypto.derive_csrf_token("preauth:" + nonce)
+        return nonce, sig
+
+    def check_preauth_origin_and_csrf(request: Request, form_auth_csrf: str) -> None:
+        cookie_nonce = request.cookies.get(auth_csrf_cookie_name) or ""
+        csrf_ok = bool(
+            cookie_nonce
+            and form_auth_csrf
+            and len(cookie_nonce) == 32
+            and crypto.verify_csrf_token("preauth:" + cookie_nonce, form_auth_csrf)
+        )
+        verify_same_origin(request, cfg, has_verified_csrf=csrf_ok)
 
     def unwrap_auth_identity(auth: AuthContext) -> UserPQIdentity:
         try:
@@ -259,9 +292,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             **extra,
         }
 
-    # ── Healthcheck ───────────────────────────────────────────────────────────
+    # ── Healthcheck & Favicon ─────────────────────────────────────────────────
 
-    @app.get("/healthz")
+    @app.api_route("/healthz", methods=["GET", "HEAD"])
     async def healthz():
         return {
             "status": "ok",
@@ -270,16 +303,24 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "pq_self_test": crypto.self_test_report["passed"],
         }
 
+    @app.get("/favicon.ico")
+    async def favicon():
+        return Response(
+            content=_FAVICON_SVG,
+            media_type="image/svg+xml",
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
+
     # ── Auth Routes ───────────────────────────────────────────────────────────
 
-    @app.get("/", response_class=HTMLResponse)
+    @app.api_route("/", methods=["GET", "HEAD"], response_class=HTMLResponse)
     async def index(request: Request):
         auth = await get_optional_auth(request)
         if not auth:
             return RedirectResponse("/login", status_code=302)
         return RedirectResponse("/rooms", status_code=302)
 
-    @app.get("/login", response_class=HTMLResponse)
+    @app.api_route("/login", methods=["GET", "HEAD"], response_class=HTMLResponse)
     async def login_page(
         request: Request,
         error: str = "",
@@ -293,7 +334,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "account_deleted": "Your account, PQ keys, messages, and uploaded GIFs have been permanently erased.",
             "signed_out": "You have signed out safely.",
         }
-        return templates.TemplateResponse(
+        cookie_nonce, form_sig = issue_auth_csrf_token()
+        resp = templates.TemplateResponse(
             request=request,
             name="login.html",
             context=base_ctx(
@@ -301,8 +343,23 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 error=error[:160],
                 notice=notice_map.get(notice, ""),
                 active_tab="register" if tab == "register" else "signin",
+                auth_csrf=form_sig,
             ),
         )
+        resp.set_cookie(
+            key=auth_csrf_cookie_name,
+            value=cookie_nonce,
+            httponly=True,
+            secure=cfg.cookie_secure,
+            samesite="strict",
+            path="/",
+            max_age=3600,
+        )
+        return resp
+
+    @app.get("/register")
+    async def register_get_redirect():
+        return RedirectResponse("/login?tab=register", status_code=302)
 
     @app.post("/register")
     async def register(
@@ -311,8 +368,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         nickname: str = Form(default=""),
         password: str = Form(...),
         password_confirm: str = Form(default=""),
+        auth_csrf: str = Form(default=""),
     ):
-        verify_same_origin(request, cfg)
+        check_preauth_origin_and_csrf(request, auth_csrf)
         enforce_rate_limit(request, "register", limit=8, window_s=300)
 
         def fail(msg: str) -> Response:
@@ -393,8 +451,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         handle: str = Form(default=""),
         username: str = Form(default=""),
         password: str = Form(...),
+        auth_csrf: str = Form(default=""),
     ):
-        verify_same_origin(request, cfg)
+        check_preauth_origin_and_csrf(request, auth_csrf)
         raw_identifier = (handle or username).strip().lower()
         enforce_rate_limit(request, "login_ip", limit=15, window_s=300)
         if raw_identifier:
@@ -1083,7 +1142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     # ── Crypto Spec & Live Self-Test Dashboard ────────────────────────────────
 
-    @app.get("/crypto-info", response_class=HTMLResponse)
+    @app.api_route("/crypto-info", methods=["GET", "HEAD"], response_class=HTMLResponse)
     async def crypto_info(request: Request):
         auth = await get_optional_auth(request)
         rooms_list = await db.list_rooms() if auth else []
